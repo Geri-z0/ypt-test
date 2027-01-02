@@ -1,0 +1,74 @@
+<!doctype html>
+<html lang="id">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Tes login YPT (pribadi)</title>
+<script src="https://accounts.google.com/gsi/client" async></script>
+<style>
+body{background:#111;color:#eee;font:16px system-ui;max-width:420px;margin:auto;padding:20px}
+input,button{box-sizing:border-box;width:100%;padding:12px;margin:6px 0;border-radius:10px;border:0;font:inherit}
+button{background:#ff7a18;font-weight:600}
+li{margin:6px 0}
+</style>
+</head>
+<body>
+<h2>Tes login YPT</h2>
+<input id="cid" placeholder="Google Client ID buatanmu">
+<button id="go">Login dengan Google</button>
+<p id="st"></p>
+<ul id="list"></ul>
+<button id="copy" hidden>Salin JWT (rahasia!)</button>
+<script>
+const $ = id => document.getElementById(id);
+const YPT = "https://pi.tgclab.com";
+let jwt = "";
+
+async function post(path, body, token) {
+  const headers = {"Content-Type": "application/json"};
+  if (token) headers.authorization = "JWT " + token;
+  const r = await fetch(YPT + path, {method: "POST", headers, body: JSON.stringify(body)});
+  if (!r.ok) throw new Error(path + " HTTP " + r.status);
+  return r.json();
+}
+
+async function onToken(t) {
+  try {
+    if (!t.access_token) throw new Error("Google tidak memberi token");
+    $("st").textContent = "Menghubungi YPT…";
+    const me = await (await fetch("https://openidconnect.googleapis.com/v1/userinfo",
+      {headers: {Authorization: "Bearer " + t.access_token}})).json();
+    if (!me.sub) throw new Error("Profil Google tidak terbaca");
+    const login = await post("/user/social/sign-up-jwt", {
+      accessToken: t.access_token, providerId: "g" + me.sub, email: me.email,
+      loginProvider: "Google", new: true, getx: true, version: 810046});
+    if (!login.s || !login.jwt) throw new Error("YPT menolak login, kode: " + (login.c ?? "tidak ada") + " " + (login.m ?? login.msg ?? "") + " (isi: " + Object.keys(login).join(",") + ")");
+    jwt = login.jwt;
+    const d = await post("/user/v2/reload/info",
+      {pv: 0, cd: {su: null, sbu: null, cu: null, eu: null, du: null, tu: null}}, jwt);
+    const subjects = (d.ss || []).filter(s => !s.dl);
+    $("st").textContent = "Masuk sebagai " + (d.n || login.n || "?") + ", " + subjects.length + " mapel";
+    $("list").replaceChildren(...subjects.map(s => {
+      const li = document.createElement("li");
+      li.textContent = s.tt || s.t || s.title || "(tanpa nama)";
+      return li;
+    }));
+    $("copy").hidden = false;
+  } catch (e) {
+    $("st").textContent = "Gagal: " + e.message;
+  }
+}
+
+$("go").onclick = () => {
+  const id = $("cid").value.trim();
+  if (!id || !window.google) { $("st").textContent = "Isi Client ID dulu, atau tunggu sebentar."; return; }
+  google.accounts.oauth2.initTokenClient({
+    client_id: id, scope: "openid email profile", callback: onToken
+  }).requestAccessToken({prompt: "select_account"});
+};
+
+$("copy").onclick = () => navigator.clipboard.writeText(jwt)
+  .then(() => $("st").textContent = "JWT tersalin. Jangan kirim ke siapa pun.");
+</script>
+</body>
+</html>
